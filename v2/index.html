@@ -573,7 +573,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
 .hc-metric-tools button,.hc-add-tools button{white-space:nowrap}
 .hc-editor :is(.hc-metric-tools,.hc-add-tools,.hc-alias-tools) button:disabled{opacity:.55;cursor:default}
 .hc-metric-toolbar p,.hc-add-toolbar p{font-size:14px;color:var(--hc-muted)}
-.hc-metric-tools+p,.hc-add-tools+p{margin-top:6px}
+.hc-metric-tools+p,.hc-add-tools+p,.hc-alias-tools+p{margin-top:6px}
 .hc-entry-modes{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid var(--hc-line)}
 .hc-entry-modes button{border:1px solid transparent;border-radius:5px;background:transparent;padding:5px 9px;color:var(--hc-muted);font:inherit;font-size:14px;cursor:pointer}
 .hc-entry-modes button:hover{background:#edf5ee}
@@ -991,11 +991,15 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
       standards:{label:'标准资料库', dimension:'kind', value:'标准资料', icon:'file', desc:'查阅标准及规范资料'}
     }
   };
-  const actionTargets = {
-    ...catalog.actions,
-    ...Object.fromEntries(Object.entries(addOptions.actions).map(([id,{label}])=>[id,label]))
-  };
+  const targetsFor = group => ({
+    ...catalog[group],
+    ...Object.fromEntries(Object.entries(addOptions[group]).map(([id,{label}])=>[id,label]))
+  });
+  const actionTargets = targetsFor('actions');
   const actionAliasLimit = 8;
+  const namedGroups = ['blocks','dimensions','details','banks'];
+  const namedTargets = Object.fromEntries(namedGroups.map(group=>[group,targetsFor(group)]));
+  const namedItemLimit = actionAliasLimit;
   const groupNames = Object.keys(catalog);
   const metricGroups = ['metrics','useMetrics'];
   const metricSources = {
@@ -1020,7 +1024,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     const config = {
       v:1, title:'数据资产总览看板', theme:'green', dimension:'kind', order:{}, hidden:{}, names:{},
       custom:{metrics:{}, useMetrics:{}}, rules:{metrics:{}, useMetrics:{}}, limits:{metrics:0, useMetrics:0},
-      assetValues:{}, actionAliases:{}
+      assetValues:{}, actionAliases:{}, namedItems:Object.fromEntries(namedGroups.map(group=>[group,{}]))
     };
     for (const group of groupNames) {
       config.order[group] = Object.keys(catalog[group]);
@@ -1034,20 +1038,20 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     if (typeof value !== 'string') return '';
     return Array.from(value.replace(/[\x00-\x1F\x7F]/g, ' ').trim()).slice(0, limit).join('');
   }
-  function normalizedActionAlias(entry) {
-    if (typeof entry?.target !== 'string' || !Object.hasOwn(actionTargets,entry.target)) return null;
+  function normalizedNamedEntry(entry, targets) {
+    if (typeof entry?.target !== 'string' || !Object.hasOwn(targets,entry.target)) return null;
     const label = cleanText(entry.label,24);
     return label ? {target:entry.target,label} : null;
   }
-  function normalizeActionAliases(input) {
-    const aliases = [];
+  function normalizeNamedEntries(input, targets, idPattern, limit) {
+    const entries = [];
     for (const [id,entry] of Object.entries(input ?? {})) {
-      if (!/^shortcut-[1-9]\d{0,5}$/.test(id)) continue;
-      const alias = normalizedActionAlias(entry);
-      if (alias) aliases.push([id,alias]);
-      if (aliases.length === actionAliasLimit) break;
+      if (!idPattern.test(id)) continue;
+      const item = normalizedNamedEntry(entry,targets);
+      if (item) entries.push([id,item]);
+      if (entries.length === limit) break;
     }
-    return Object.fromEntries(aliases);
+    return Object.fromEntries(entries);
   }
   function validIds(input, ids) {
     return Array.isArray(input) ? [...new Set(input.filter(id => ids.includes(id)))] : [];
@@ -1162,7 +1166,10 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     cfg.title = cleanText(input.title,40) || cfg.title;
     if (input.theme === 'blue') cfg.theme = 'blue';
     cfg.assetValues = normalizeAssetValues(input.assetValues);
-    cfg.actionAliases = normalizeActionAliases(input.actionAliases);
+    cfg.actionAliases = normalizeNamedEntries(input.actionAliases,actionTargets,/^shortcut-[1-9]\d{0,5}$/,actionAliasLimit);
+    for (const group of namedGroups) {
+      cfg.namedItems[group] = normalizeNamedEntries(input.namedItems?.[group],namedTargets[group],/^named-[1-9]\d{0,5}$/,namedItemLimit);
+    }
     for (const group of metricGroups) {
       const entries = Object.entries(input.custom?.[group] ?? {}).filter(([id])=>/^custom-[a-z0-9-]{1,16}$/.test(id));
       for (const [id,title] of entries.slice(0,metricLimit)) {
@@ -1173,7 +1180,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
       if (Number.isInteger(limit) && limit > 0) cfg.limits[group] = Math.min(maxItems,limit);
     }
     for (const group of groupNames) {
-      const custom = group === 'actions' ? cfg.actionAliases : cfg.custom[group];
+      const custom = group === 'actions' ? cfg.actionAliases : cfg.namedItems[group] ?? cfg.custom[group];
       const baseIds = [...Object.keys(catalog[group]),...Object.keys(custom ?? {})];
       const priority = validIds(input.order?.[group],[...baseIds,...Object.keys(addOptions[group] || {})]);
       const ids = [...priority,...baseIds.filter(id=>!priority.includes(id))];
@@ -1204,7 +1211,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     return limit > 0 ? selected.slice(0,limit) : selected;
   }
   function baseLabel(cfg, group, id) {
-    const aliasLabel = group === 'actions' ? cfg.actionAliases?.[id]?.label : undefined;
+    const aliasLabel = group === 'actions' ? cfg.actionAliases?.[id]?.label : cfg.namedItems?.[group]?.[id]?.label;
     return aliasLabel || cfg.custom?.[group]?.[id] || catalog[group]?.[id] || addOptions[group]?.[id]?.label;
   }
   function label(cfg, group, id) {
@@ -1234,7 +1241,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     return cfg?.actionAliases?.[id]?.target ?? id;
   }
   function addActionAlias(cfg, target, name) {
-    const alias = normalizedActionAlias({target,label:name});
+    const alias = normalizedNamedEntry({target,label:name},actionTargets);
     if (!alias || Object.keys(cfg.actionAliases).length >= actionAliasLimit) return null;
     let index = 1;
     while (Object.hasOwn(cfg.actionAliases,'shortcut-'+index)) index++;
@@ -1249,14 +1256,38 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     removeOrderedItem(cfg,'actions',id);
     return true;
   }
-  function addMetric(cfg, group) {
+  function namedTarget(cfg, group, id) {
+    return cfg?.namedItems?.[group]?.[id]?.target ?? id;
+  }
+  function addNamedItem(cfg, group, target, name) {
+    if (!Object.hasOwn(namedTargets,group)) return null;
+    const items = cfg.namedItems[group];
+    const item = normalizedNamedEntry({target,label:name},namedTargets[group]);
+    if (!item || Object.keys(items).length >= namedItemLimit) return null;
+    let index = 1;
+    while (Object.hasOwn(items,'named-'+index)) index++;
+    const id = 'named-'+index;
+    items[id] = item;
+    cfg.order[group].push(id);
+    return id;
+  }
+  function removeNamedItem(cfg, group, id) {
+    if (!Object.hasOwn(namedTargets,group) || !Object.hasOwn(cfg.namedItems[group],id)) return false;
+    delete cfg.namedItems[group][id];
+    removeOrderedItem(cfg,group,id);
+    if (group === 'dimensions' && cfg.dimension === id) cfg.dimension = visible(cfg,group)[0] || 'kind';
+    return true;
+  }
+  function addMetric(cfg, group, name) {
     if (!metricGroups.includes(group)) return null;
     const items = cfg.custom[group];
     if (Object.keys(items).length >= metricLimit) return null;
+    const title = cleanText(name,24);
+    if (name !== undefined && !title) return null;
     let index = 1;
     while (Object.hasOwn(items,'custom-'+index)) index++;
     const id = 'custom-'+index;
-    items[id] = '自定义指标 '+index;
+    items[id] = title || '自定义指标 '+index;
     cfg.rules[group][id] = defaultRule();
     cfg.order[group].push(id);
     return id;
@@ -1287,6 +1318,11 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     }
     if (Object.keys(cfg.assetValues).length) changes.assetValues = cfg.assetValues;
     if (Object.keys(cfg.actionAliases).length) changes.actionAliases = cfg.actionAliases;
+    for (const group of namedGroups) {
+      if (!Object.keys(cfg.namedItems[group]).length) continue;
+      changes.namedItems ??= {};
+      changes.namedItems[group] = cfg.namedItems[group];
+    }
     const bytes = new TextEncoder().encode(JSON.stringify(changes));
     return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   }
@@ -1320,6 +1356,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     catalog,addOptions,metricGroups,metricSources,metricSourceUnits,metricModes,metricLimit,metricValueMax,unitsFor,
     assetBreakdowns,assetSnapshot,
     actionTargets,actionAliasLimit,actionTarget,addActionAlias,removeActionAlias,
+    namedTargets,namedItemLimit,namedTarget,addNamedItem,removeNamedItem,
     defaults,normalize,load,save,visible,baseLabel,label,availableItems,addItem,removeItem,defaultRule,addMetric,removeMetric,encode,decode,shareUrl
   };
 })();
@@ -1442,6 +1479,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
 
   const visible = (cfg, group) => window.V2HomeConfig.visible(cfg, group);
   const homeLabel = (cfg, group, id) => esc(window.V2HomeConfig.label(cfg, group, id));
+  const homeTarget = (cfg, group, id) => window.V2HomeConfig.namedTarget(cfg, group, id);
   const homeOptions = group => window.V2HomeConfig.addOptions?.[group] || {};
   const metricFormat = (value, precision, maxPrecision = 2) => value === null ? '—' : value.toLocaleString('zh-CN', {
     minimumFractionDigits:precision ?? 0, maximumFractionDigits:precision ?? maxPrecision
@@ -1513,7 +1551,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     return '<strong>'+metricFormat(metric.value,metric.precision,metric.unit==='万篇'?4:2)+
       (metric.value===null||!metric.unit?'':'<small>'+esc(metric.unit)+'</small>')+'</strong>';
   }
-  function hero(stats,cfg){
+  function hero(stats,cfg,block){
     const ids=visible(cfg,'metrics');
     if(!ids.length)return '';
     const cards=ids.map((id,idx)=>{
@@ -1525,8 +1563,8 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
       const cls='ax-kpi'+(idx===0?' ax-major':'');
       return metric.attrs?button(content,'drill',metric.attrs+' '+kv('metric',id),cls):'<article class="'+cls+'" '+kv('metric',id)+'>'+content+'</article>';
     }).join('');
-    const label=homeLabel(cfg,'blocks','metrics');
-    const heading=cfg.names.blocks.metrics?'<h2 class="ax-block-title">'+label+'</h2>':'';
+    const label=homeLabel(cfg,'blocks',block);
+    const heading=block!=='metrics'||cfg.names.blocks.metrics?'<h2 class="ax-block-title">'+label+'</h2>':'';
     return heading+'<div class="ax-kpis" role="group" aria-label="'+label+'" data-count="'+ids.length+'">'+cards+'</div>';
   }
   function panel(title,content,aside='',cls=''){
@@ -1539,14 +1577,14 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     return '<div class="ax-bars">'+bars+'</div>';
   }
   const parsedScale = '<span class="ax-muted">首期已解析量</span>';
-  function composition(stats,cfg,selected){
+  function composition(stats,cfg,block,selected){
     const choices=visible(cfg,'dimensions');
     if(!choices.length)return '';
     const dimension=choices.includes(selected)?selected:choices.includes(cfg.dimension)?cfg.dimension:choices[0];
-    const tabs=choices.map(d=>button(homeLabel(cfg,'dimensions',d),'dimension',kv('dim',d)+' aria-pressed="'+(dimension===d)+'"','ax-tab')).join('');
-    return panel(homeLabel(cfg,'blocks','distribution'),'<div class="ax-segments">'+tabs+'</div>'+breakdownBars(stats,dimension),parsedScale);
+    const tabs=choices.map(d=>button(homeLabel(cfg,'dimensions',d),'dimension',kv('dim',d)+' '+kv('block',block)+' aria-pressed="'+(dimension===d)+'"','ax-tab')).join('');
+    return panel(homeLabel(cfg,'blocks',block),'<div class="ax-segments">'+tabs+'</div>'+breakdownBars(stats,homeTarget(cfg,'dimensions',dimension)),parsedScale);
   }
-  function useMetricCards(stats,cfg){
+  function useMetricCards(stats,cfg,label){
     const ids=visible(cfg,'useMetrics');
     if(!ids.length)return '';
     const cards=ids.map(id=>{
@@ -1558,54 +1596,57 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
         button(content,'drill',metric.attrs+' '+attrs,'ax-use-metric'):
         '<article class="ax-use-metric" '+attrs+'>'+content+'</article>';
     }).join('');
-    return '<div class="ax-use-section ax-use-indicators"><h3>'+homeLabel(cfg,'details','indicators')+
+    return '<div class="ax-use-section ax-use-indicators"><h3>'+label+
       '</h3><div class="ax-use-metrics" data-count="'+ids.length+'">'+cards+'</div></div>';
   }
-  function usesAndVersions(stats,cfg){
+  function usesAndVersions(stats,cfg,block){
     const ids=visible(cfg,'details');
     if(!ids.length)return '';
     const {uses,versions,operands:{parsed:total}}=stats;
     const percent=num=>total?+(num/total*100).toFixed(1):0;
     const legend=uses.map(([key,num],idx)=>button('<b class="ax-dot" style="background:var(--ax-chart-'+(idx?3:0)+')"></b><span>'+esc(key)+'<small>'+homeWan(num)+' 万篇</small></span><strong>'+percent(num)+'%</strong>'+i('right'),'drill',mapAttrs('use',key),'ax-legend')).join('');
     const versionCards=versions.map(([v,n])=>button('<span>'+esc(v)+'</span><b>'+homeWan(n)+' <small>万篇</small></b>','drill',mapAttrs('version',v),'ax-ver')).join('');
-    const useLabel=homeLabel(cfg,'details','uses');
     const share=percent(uses[0]?.[1]||0);
     const totalText=homeWan(total);
     const content={
-      uses:'<div class="ax-use-section ax-use-purpose"><h3>'+useLabel+'</h3><div class="ax-usegrid"><div class="ax-donut" style="--ax-share:'+share+'%" role="img" aria-label="首期已解析量 '+totalText+' 万篇，'+esc(uses[0]?.[0])+' '+share+'%"><div><strong'+(totalText.length>6?' class="ax-donut-long"':'')+'>'+totalText+'</strong><small>万篇</small></div></div><div class="ax-legends">'+legend+'</div></div></div>',
-      versions:'<div class="ax-use-section ax-use-versions"><h3>'+homeLabel(cfg,'details','versions')+'</h3><div class="ax-vers">'+versionCards+'</div></div>',
-      indicators:ids.includes('indicators')?useMetricCards(stats,cfg):''
+      uses:label=>'<div class="ax-use-section ax-use-purpose"><h3>'+label+'</h3><div class="ax-usegrid"><div class="ax-donut" style="--ax-share:'+share+'%" role="img" aria-label="首期已解析量 '+totalText+' 万篇，'+esc(uses[0]?.[0])+' '+share+'%"><div><strong'+(totalText.length>6?' class="ax-donut-long"':'')+'>'+totalText+'</strong><small>万篇</small></div></div><div class="ax-legends">'+legend+'</div></div></div>',
+      versions:label=>'<div class="ax-use-section ax-use-versions"><h3>'+label+'</h3><div class="ax-vers">'+versionCards+'</div></div>',
+      indicators:label=>useMetricCards(stats,cfg,label)
     };
     const detailOptions=homeOptions('details');
     const sections=ids.map(id=>{
-      const dimension=detailOptions[id]?.dimension;
-      return dimension?'<div class="ax-use-section ax-use-breakdown"><h3>'+homeLabel(cfg,'details',id)+'</h3>'+breakdownBars(stats,dimension)+'</div>':content[id];
+      const target=homeTarget(cfg,'details',id);
+      const label=homeLabel(cfg,'details',id);
+      const dimension=detailOptions[target]?.dimension;
+      if(dimension)return '<div class="ax-use-section ax-use-breakdown"><h3>'+label+'</h3>'+breakdownBars(stats,dimension)+'</div>';
+      return content[target](label);
     }).filter(Boolean);
     if(!sections.length)return '';
-    return panel(homeLabel(cfg,'blocks','uses'),'<div class="ax-use-body">'+sections.join('')+'</div>','','ax-use-panel');
+    return panel(homeLabel(cfg,'blocks',block),'<div class="ax-use-body">'+sections.join('')+'</div>','','ax-use-panel');
   }
   const bankDefs=[['文本库','file','原文段落','段'],['表格库','table','科研表格','张'],['图像库','image','显微图与图谱','幅'],['公式库','formula','可检索公式','条']];
   const bankIds=['text','table','image','formula'];
   const bankNums=[1860,136,320,48];
-  function banks(stats,cfg){
+  function banks(stats,cfg,block){
     const ids=visible(cfg,'banks');
     if(!ids.length)return '';
     const options=homeOptions('banks');
     const card=(id,icon,desc,count,unit,act,attrs,cls='')=>button(
       '<span class="ax-iconbox">'+i(icon)+'</span><span><strong>'+homeLabel(cfg,'banks',id)+'</strong><small>'+esc(desc)+'</small></span><b>'+count+'<small>'+unit+'</small></b>'+i('right'),
       act,attrs,'ax-bank'+cls);
-    const cells=ids.map(id=>{
-      if(Object.hasOwn(options,id)){
-        const {icon,desc,dimension,value}=options[id];
+    const entries=ids.map(id=>({id,target:homeTarget(cfg,'banks',id)}));
+    const cells=entries.map(({id,target})=>{
+      if(Object.hasOwn(options,target)){
+        const {icon,desc,dimension,value}=options[target];
         const count=stats.breakdowns[dimension].find(([key])=>key===value)?.[1]??0;
         return card(id,icon,desc,homeWan(count),'万篇','drill',mapAttrs(dimension,value),' ax-bank-document');
       }
-      const idx=bankIds.indexOf(id),[,icon,desc,unit]=bankDefs[idx];
+      const idx=bankIds.indexOf(target),[,icon,desc,unit]=bankDefs[idx];
       return card(id,icon,desc,fmt(bankNums[idx]),'万'+unit,'bank',kv('v',idx));
     });
-    const documents=ids.filter(id=>Object.hasOwn(options,id)).length;
+    const documents=entries.filter(({target})=>Object.hasOwn(options,target)).length;
     const measure=documents===ids.length?'首期已解析量':documents?'按资料类型与解析产物分别计量':'按解析产物分别计量';
-    return panel(homeLabel(cfg,'blocks','banks'),'<div class="ax-banks" data-count="'+cells.length+'">'+cells.join('')+'</div>','<span class="ax-muted">'+measure+'</span>');
+    return panel(homeLabel(cfg,'blocks',block),'<div class="ax-banks" data-count="'+cells.length+'">'+cells.join('')+'</div>','<span class="ax-muted">'+measure+'</span>');
   }
   function title(label,desc,tools=''){
     return '<div class="ax-title"><div><h1>'+label+'</h1><p>'+desc+'</p></div><div class="ax-titletools">'+tools+'</div></div>';
@@ -1622,39 +1663,41 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     return action&&A.permitted(action.route)&&(!action.capability||can(action.capability))?action:null;
   }
   const canShowHomeAction = (id,cfg) => !!homeAction(cfg?window.V2HomeConfig.actionTarget(cfg,id):id);
-  function workLinks(cfg,block='actions',ids=visible(cfg,'actions')){
+  function workLinks(cfg,block,ids=visible(cfg,'actions')){
+    const fixedLabels=homeTarget(cfg,'blocks',block)==='workflow-shortcuts';
     const cells=ids.flatMap(id=>{
       const target=window.V2HomeConfig.actionTarget(cfg,id);
       const action=homeAction(target);
       if(!action)return [];
       const {icon,desc}=action;
-      const label=block==='workflow-shortcuts'?esc(action.label):homeLabel(cfg,'actions',id);
+      const label=fixedLabels?esc(action.label):homeLabel(cfg,'actions',id);
       const attrs=kv('v',target)+(id===target?'':' '+kv('action-id',id));
       return [button('<span class="ax-iconbox">'+i(icon)+'</span><span><strong>'+label+'</strong><small>'+esc(desc)+'</small></span>'+i('right'),'work',attrs,'ax-bank')];
     });
     return cells.length?panel(homeLabel(cfg,'blocks',block),'<div class="ax-work" data-count="'+cells.length+'">'+cells.join('')+'</div>'):'';
   }
-  function homeMarkup(cfg,rows,tools,dimension){
+  function homeMarkup(cfg,rows,tools,dimensions={}){
     const stats=homeStatistics(rows,cfg);
     const renderers={
-      metrics:()=>hero(stats,cfg),
-      distribution:()=>composition(stats,cfg,dimension),
-      uses:()=>usesAndVersions(stats,cfg),
-      actions:()=>workLinks(cfg),
-      banks:()=>banks(stats,cfg),
-      'workflow-shortcuts':()=>workLinks(cfg,'workflow-shortcuts',['generation','annotation-workbench','benchmarks']),
-      efficiency:()=>'<div class="ax-bottom"><span>'+i('clock')+'<span><b>'+homeLabel(cfg,'blocks','efficiency')+'</b><small>查看各工序的处理量、耗时、吞吐与成功率</small></span></span>'+button('查看处理效率 '+i('arrow'),'efficiency')+'</div>'
+      metrics:block=>hero(stats,cfg,block),
+      distribution:block=>composition(stats,cfg,block,dimensions[block]),
+      uses:block=>usesAndVersions(stats,cfg,block),
+      actions:block=>workLinks(cfg,block),
+      banks:block=>banks(stats,cfg,block),
+      'workflow-shortcuts':block=>workLinks(cfg,block,['generation','annotation-workbench','benchmarks']),
+      efficiency:block=>'<div class="ax-bottom"><span>'+i('clock')+'<span><b>'+homeLabel(cfg,'blocks',block)+'</b><small>查看各工序的处理量、耗时、吞吐与成功率</small></span></span>'+button('查看处理效率 '+i('arrow'),'efficiency')+'</div>'
     };
     const blocks=visible(cfg,'blocks').map(id=>{
-      const dimension=homeOptions('blocks')[id]?.dimension;
-      const html=dimension?panel(homeLabel(cfg,'blocks',id),breakdownBars(stats,dimension),parsedScale,'ax-breakdown-panel'):renderers[id]();
-      return {id,html};
+      const target=homeTarget(cfg,'blocks',id);
+      const dimension=homeOptions('blocks')[target]?.dimension;
+      const html=dimension?panel(homeLabel(cfg,'blocks',id),breakdownBars(stats,dimension),parsedScale,'ax-breakdown-panel'):renderers[target](id);
+      return {target,html};
     }).filter(b=>b.html);
     const chart=id=>id==='distribution'||id==='uses';
     let body='';
     for(let n=0;n<blocks.length;n++){
       const block=blocks[n],next=blocks[n+1];
-      if(chart(block.id)&&next&&chart(next.id)){
+      if(chart(block.target)&&next&&chart(next.target)){
         body+='<div class="ax-overview">'+block.html+next.html+'</div>';
         n++;
       }else body+=block.html;
@@ -1675,10 +1718,15 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     const valuesHref='#home-config?'+new URLSearchParams({section:'assetValues',...layout});
     const tools=badge('模拟数据')+'<a class="ax-btn ax-home-config-link" href="'+esc(valuesHref)+'">'+i('table')+'修改资产数量</a>'+
       '<a class="ax-btn ax-home-config-link" href="'+esc(editHref)+'">'+i('settings')+'配置首页</a>'+button('进入资源台账 '+i('arrow'),'drill','','ax-btn ax-primary');
-    function render(dimension){
-      el.innerHTML=homeMarkup(cfg,rows,tools,dimension);
-      bind(el,{dimension:b=>render(b.dataset.dim)});
-      if(dimension)el.querySelector('[data-ax="dimension"][aria-pressed="true"]')?.focus({preventScroll:true});
+    const dimensions={};
+    function render(block){
+      el.innerHTML=homeMarkup(cfg,rows,tools,dimensions);
+      bind(el,{dimension:b=>{
+        const {block,dim}=b.dataset;
+        dimensions[block]=dim;
+        render(block);
+      }});
+      if(block)el.querySelector('[data-ax="dimension"][data-block="'+CSS.escape(block)+'"][aria-pressed="true"]')?.focus({preventScroll:true});
     }
     render();
   }
@@ -1966,6 +2014,13 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     actions:['选择平台功能','新增功能入口'],
     banks:['选择资料类型','新增资源入口']
   };
+  const customLabels = {
+    blocks:['自定义模块','选择模块内容','如 科研资料总览'],
+    dimensions:['自定义分类','选择分类依据','如 文献来源'],
+    details:['自定义分组','选择分组内容','如 训练与评测分布'],
+    actions:['自定义入口','绑定平台功能','如 模型评测工作台'],
+    banks:['自定义资源库','选择资源来源','如 论文资料库']
+  };
   const assetScopeLabels = {
     parsed:'首期已解析量', reserve:'总储备量', progress:'储备解析进度', remaining:'待解析量'
   };
@@ -1992,7 +2047,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     let active = Object.hasOwn(groups,params.section) ? params.section : 'assetValues';
     let openMetric = '';
     let changed = false;
-    let entryMode = 'platform';
+    const entryModes = {};
     let aliasName = '';
     let aliasTarget = '';
     const invalidValues = new Map();
@@ -2007,11 +2062,15 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     const measurement = source => settings.metricSourceUnits[source];
     const oldTitle = () => settings.defaults().title;
     const isActionAllowed = id => window.V2Assets.canShowHomeAction(id,draft);
+    const targetOf = (g,id) => settings.namedTarget(draft,g,id);
+    const blockShown = target => visibleIds('blocks').some(id=>targetOf('blocks',id)===target);
+    const detailShown = target => visibleIds('details').some(id=>targetOf('details',id)===target);
     function hasContent() {
       return visibleIds('blocks').some(id => {
-        if(id==='uses')return visibleIds('details').some(section=>section!=='indicators'||settings.visible(draft,'useMetrics').length);
-        if(id==='workflow-shortcuts')return ['generation','annotation-workbench','benchmarks'].some(isActionAllowed);
-        const child = Object.keys(parents).find(g=>parents[g]===id);
+        const target=targetOf('blocks',id);
+        if(target==='uses')return visibleIds('details').some(section=>targetOf('details',section)!=='indicators'||settings.visible(draft,'useMetrics').length);
+        if(target==='workflow-shortcuts')return ['generation','annotation-workbench','benchmarks'].some(isActionAllowed);
+        const child = Object.keys(parents).find(g=>parents[g]===target);
         if(!child) return true;
         const choices=visibleIds(child);
         return child==='actions'?choices.some(isActionAllowed):choices.length>0;
@@ -2030,7 +2089,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
       '<div class="hc-share-line"><input type="url" id="hc-share-url" data-hc-share-url readonly>'+
       '<button type="button" class="hc-btn" data-hc-act="copy">复制链接</button>'+
       '<a class="hc-text" data-hc-open-share target="_blank" rel="noopener">打开定制首页 ↗</a></div>'+
-      '<p>链接包含生成时的首页配置，包括自定义入口、指标名称及手工填写的数值。调整后可重新生成链接。</p></section>'+
+      '<p>链接包含生成时的首页配置，包括自定义展示项、取值规则和手工填写的数值。调整后可重新生成链接。</p></section>'+
       '<div class="hc-columns"><div class="hc-controls">'+
       '<section class="hc-panel"><div class="hc-panel-head"><h2>页面设置</h2></div><div class="hc-fields">'+
       '<label class="hc-wide">首页标题<input name="home-title" maxlength="40" autocomplete="off"></label>'+
@@ -2076,7 +2135,7 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
     function updateDimensions() {
       const select=field('dimension');
       const ids=visibleIds('dimensions');
-      select.disabled=ids.length===0 || !visible('blocks','distribution');
+      select.disabled=ids.length===0 || !blockShown('distribution');
       if(ids.length && !ids.includes(draft.dimension))draft.dimension=ids[0];
       select.innerHTML=ids.length?ids.map(id=>'<option value="'+id+'">'+esc(name('dimensions',id))+'</option>').join(''):'<option>暂无可选分类</option>';
       if(ids.length)select.value=draft.dimension;
@@ -2132,34 +2191,54 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
       const limit=draft.limits[active];
       const countOptions=Array.from({length:Math.max(ids.length,limit)},(_,idx)=>
         '<option value="'+(idx+1)+'" '+(idx+1===limit?'selected':'')+'>'+ (idx+1)+' 项</option>').join('');
-      const count=Object.keys(draft.custom[active]).length;
       toolbar.innerHTML='<div class="hc-metric-tools"><label>展示数量 <select data-hc-limit><option value="0">全部已勾选</option>'+countOptions+'</select></label>'+
-        '<button type="button" class="hc-btn" data-hc-act="add-metric" '+(count>=settings.metricLimit?'disabled':'')+'>新增指标</button></div>'+
-        '<p>'+(count>=settings.metricLimit?'已达到 '+settings.metricLimit+' 个自定义指标上限。':'按勾选后的顺序展示，可通过上移、下移调整。')+'</p>';
+        '</div><p>按勾选后的顺序展示，可通过上移、下移调整。</p>';
+    }
+    function metricForm(){
+      const group=isMetric(active)?active:'metrics';
+      if(Object.keys(draft.custom[group]).length>=settings.metricLimit)
+        return '<p>已达到 '+settings.metricLimit+' 个自定义指标上限。可在「'+groups[group]+'」移除后继续添加。</p>';
+      const modes=Object.fromEntries(Object.entries(settings.metricModes).filter(([key])=>key!=='default'));
+      return '<form class="hc-alias-tools" data-hc-metric-form>'+
+        '<label>指标名称<input type="text" name="metric-name" maxlength="24" autocomplete="off" placeholder="如 本月新增文献量" required></label>'+
+        '<label>取值规则<select name="metric-mode">'+options(modes,'manual')+'</select></label>'+
+        '<button type="submit" class="hc-btn hc-primary" data-hc-act="add-metric">新增指标</button></form>'+
+        (active==='assetValues'?'<p>新增指标在首页指标卡中展示，可在「指标卡」调整取值规则、单位和顺序。</p>':'');
     }
     function customEntryForm(){
-      if(Object.keys(draft.actionAliases).length>=settings.actionAliasLimit)
-        return '<p>已添加 '+settings.actionAliasLimit+' 个自定义入口。移除一项后可继续添加。</p>';
-      const choices=Object.fromEntries(Object.entries(settings.actionTargets).filter(([id])=>isActionAllowed(id)));
-      if(!Object.keys(choices).length)return '<p>当前人员暂无可绑定的平台功能。</p>';
+      const action=active==='actions';
+      const [label,binding,example]=customLabels[active];
+      const items=action?draft.actionAliases:draft.namedItems[active];
+      const limit=action?settings.actionAliasLimit:settings.namedItemLimit;
+      if(Object.keys(items).length>=limit)
+        return '<p>已添加 '+limit+' 个'+label+'。移除一项后可继续添加。</p>';
+      const choices=action?Object.fromEntries(Object.entries(settings.actionTargets).filter(([id])=>isActionAllowed(id))):settings.namedTargets[active];
+      if(!Object.keys(choices).length)return '<p>当前没有可绑定的内容。</p>';
       if(!Object.hasOwn(choices,aliasTarget))aliasTarget='';
       return '<form class="hc-alias-tools" data-hc-alias-form>'+
-        '<label>首页显示名称<input type="text" data-hc-alias-name maxlength="24" autocomplete="off" placeholder="如 模型评测工作台" value="'+esc(aliasName)+'" required></label>'+
-        '<label>绑定平台功能<select data-hc-alias-target required>'+options({'':'请选择',...choices},aliasTarget)+'</select></label>'+
-        '<button type="submit" class="hc-btn hc-primary" data-hc-act="add-alias" '+(!aliasName.trim()||!aliasTarget?'disabled':'')+'>添加自定义入口</button></form>';
+        '<label>首页显示名称<input type="text" data-hc-alias-name maxlength="24" autocomplete="off" placeholder="'+example+'" value="'+esc(aliasName)+'" required></label>'+
+        '<label>'+binding+'<select data-hc-alias-target required>'+options({'':'请选择',...choices},aliasTarget)+'</select></label>'+
+        '<button type="submit" class="hc-btn hc-primary" data-hc-act="add-alias" '+(!aliasName.trim()||!aliasTarget?'disabled':'')+'>添加'+label+'</button></form>';
     }
     function refreshAliasButton(){
       q('[data-hc-act="add-alias"]').disabled=!aliasName.trim()||!aliasTarget;
     }
     function drawItemToolbar(){
       const toolbar=q('.hc-add-toolbar');
+      if(isMetric(active)||active==='assetValues'){
+        toolbar.hidden=false;
+        toolbar.innerHTML=metricForm();
+        return;
+      }
       const labels=addLabels[active];
       toolbar.hidden=!labels;
       if(!labels)return;
-      const modes=active==='actions'?'<div class="hc-entry-modes" role="group" aria-label="功能入口类型">'+
-        '<button type="button" data-hc-entry-mode="platform" aria-pressed="'+(entryMode==='platform')+'">平台功能</button>'+
-        '<button type="button" data-hc-entry-mode="custom" aria-pressed="'+(entryMode==='custom')+'">自定义入口</button></div>':'';
-      if(active==='actions'&&entryMode==='custom'){
+      const labelsForMode=customLabels[active];
+      const entryMode=entryModes[active]||'platform';
+      const modes=labelsForMode?'<div class="hc-entry-modes" role="group" aria-label="新增方式">'+
+        '<button type="button" data-hc-entry-mode="platform" aria-pressed="'+(entryMode==='platform')+'">'+(active==='actions'?'平台功能':'预设选项')+'</button>'+
+        '<button type="button" data-hc-entry-mode="custom" aria-pressed="'+(entryMode==='custom')+'">'+labelsForMode[0]+'</button></div>':'';
+      if(labelsForMode&&entryMode==='custom'){
         toolbar.innerHTML=modes+customEntryForm();
         return;
       }
@@ -2287,8 +2366,8 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
       const included=metrics?settings.visible(draft,active):visibleIds(active);
       const note=q('.hc-parent-note');
       const parent=parents[active];
-      const indicatorsHidden=active==='useMetrics'&&!visible('details','indicators');
-      note.hidden=!parent||(visible('blocks',parent)&&!indicatorsHidden);
+      const indicatorsHidden=active==='useMetrics'&&!detailShown('indicators');
+      note.hidden=!parent||(blockShown(parent)&&!indicatorsHidden);
       q('.hc-list-title span').textContent=metrics?
         '展示 '+(note.hidden?included.length:0)+' 项 · 已勾选 '+visibleIds(active).length+' 项':
         '已勾选 '+visibleIds(active).length+' / '+ids.length;
@@ -2297,10 +2376,11 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
       q('.hc-list').innerHTML=ids.map((id,index)=>{
         const base=baseName(active,id), shown=visible(active,id);
         const title=esc(base);
-        const alias=active==='actions'&&draft.actionAliases[id];
+        const alias=active==='actions'?draft.actionAliases[id]:draft.namedItems[active]?.[id];
         const added=settings.addOptions[active]?.[id];
         const canOpen=active!=='actions'||isActionAllowed(id);
-        const rowLabel=alias?'打开 '+esc(settings.actionTargets[alias.target]):title;
+        const rowLabel=alias?(active==='actions'?'打开 '+esc(settings.actionTargets[alias.target]):
+          '来源：'+esc(settings.namedTargets[active][alias.target])):title;
         return '<div class="hc-row" data-hc-row="'+id+'" data-visible="'+shown+'">'+
           '<input type="checkbox" data-hc-toggle="'+id+'" aria-label="显示'+title+'" title="显示'+title+'" '+(shown?'checked':'')+'>'+
           '<label class="hc-name"><span>'+rowLabel+(canOpen?'':' · 当前人员无访问权限')+'</span><input type="text" data-hc-name="'+id+'" maxlength="24" aria-label="'+title+'的展示名称" value="'+esc(name(active,id))+'" placeholder="'+title+'"></label>'+
@@ -2438,27 +2518,50 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
       touch();preview();
     });
     editor.addEventListener('submit',event=>{
+      if(event.target.hasAttribute('data-hc-metric-form')){
+        event.preventDefault();
+        const group=isMetric(active)?active:'metrics';
+        const input=event.target.elements.namedItem('metric-name');
+        const mode=event.target.elements.namedItem('metric-mode').value;
+        const id=settings.addMetric(draft,group,input.value);
+        if(!id){
+          say('请输入指标名称。',true);
+          input.focus();
+          return;
+        }
+        draft.rules[group][id]=settings.defaultRule(mode);
+        active=group;
+        openMetric=id;
+        afterChange();
+        say('已新增指标，请核对取值规则和单位。');
+        const selector=mode==='manual'?'value':'source';
+        q('[data-hc-row="'+id+'"] [data-hc-rule="'+selector+'"]').focus();
+        return;
+      }
       if(!event.target.hasAttribute('data-hc-alias-form'))return;
       event.preventDefault();
-      if(!isActionAllowed(aliasTarget))return;
-      const id=settings.addActionAlias(draft,aliasTarget,aliasName);
+      const action=active==='actions';
+      if(action&&!isActionAllowed(aliasTarget))return;
+      const id=action?settings.addActionAlias(draft,aliasTarget,aliasName):
+        settings.addNamedItem(draft,active,aliasTarget,aliasName);
       if(!id){
-        say('请检查入口名称及绑定功能。',true);
+        say('请检查展示名称及绑定内容。',true);
         return;
       }
       aliasName='';
       afterChange();
-      say('已添加自定义入口，保存后生效。');
+      say('已添加'+customLabels[active][0]+'，保存后生效。');
       (q('[data-hc-alias-name]')||q('[data-hc-row="'+id+'"] [data-hc-name]')).focus();
     });
     editor.addEventListener('click',async event=>{
       const button=event.target.closest('button');
       if(!button)return;
       if(button.hasAttribute('data-hc-group')){
-        active=button.dataset.hcGroup;openMetric='';drawList();return;
+        active=button.dataset.hcGroup;openMetric='';aliasName='';aliasTarget='';drawList();return;
       }
       if(button.hasAttribute('data-hc-entry-mode')){
-        entryMode=button.dataset.hcEntryMode;
+        const entryMode=button.dataset.hcEntryMode;
+        entryModes[active]=entryMode;
         drawItemToolbar();
         q('[data-hc-entry-mode="'+entryMode+'"]').focus({preventScroll:true});
         return;
@@ -2499,8 +2602,9 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
           const id=button.closest('[data-hc-row]').dataset.hcRow;
           const ids=draft.order[active], index=ids.indexOf(id);
           const next=ids[index+1]||ids[index-1];
-          const removed=active==='actions'&&draft.actionAliases[id]?
-            settings.removeActionAlias(draft,id):settings.removeItem(draft,active,id);
+          const removed=active==='actions'&&draft.actionAliases[id]?settings.removeActionAlias(draft,id):
+            draft.namedItems[active]?.[id]?settings.removeNamedItem(draft,active,id):
+            settings.removeItem(draft,active,id);
           if(!removed)break;
           afterChange();
           (q('[data-hc-toggle="'+next+'"]')||q('[data-hc-option]')||q('[data-hc-alias-name]')||q('[data-hc-group="'+active+'"]')).focus({preventScroll:true});
@@ -2517,22 +2621,13 @@ ustb-v2-evaluation{display:block;--ve-ink:#172b27;--ve-sub:#4c625a;--ve-line:#d6
           q('[data-hc-row="'+id+'"] [data-hc-act="metric-rule"]').focus({preventScroll:true});
           break;
         }
-        case 'add-metric':{
-          const id=settings.addMetric(draft,active);
-          if(!id)break;
-          openMetric=id;
-          afterChange();
-          const input=q('[data-hc-row="'+id+'"] [data-hc-name]');
-          input.focus();input.select();
-          break;
-        }
         case 'delete-metric':{
           const id=button.closest('[data-hc-row]').dataset.hcRow;
           settings.removeMetric(draft,active,id);
           invalidValues.delete(active+'/'+id);
           openMetric='';
           afterChange();
-          q('[data-hc-act="add-metric"]').focus({preventScroll:true});
+          q('[name="metric-name"]')?.focus({preventScroll:true});
           break;
         }
         case 'reset':
