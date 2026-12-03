@@ -412,33 +412,19 @@
   box-shadow:0 12px 30px #132b4e20;
 }
 .ax-banner-main {max-width:min(52rem,88%);min-width:0}
-.ax-home-banner .ax-badge {
-  display:inline-flex;
-  padding:2px 10px;
-  border-color:#7dabe964;
-  background:#4d78b136;
-  color:#e1efff;
-  font-size:14px;
-  font-weight:650;
-}
 .ax-home-banner h1 {
-  margin:11px 0;
+  margin:0;
   color:#fff;
   font-size:clamp(34px,4.3cqi,58px);
   font-weight:760;
   letter-spacing:-.045em;
   line-height:1.16;
 }
-.ax-home-banner p {
-  color:#d1e1f6;
-  font-size:clamp(15px,1.7cqi,20px);
-  line-height:1.55;
-}
 .ax-banner-actions {
   display:flex;
   flex-wrap:wrap;
   gap:9px;
-  margin-top:20px;
+  margin-top:23px;
 }
 .ax-banner-actions .ax-btn {
   min-height:42px;
@@ -451,19 +437,7 @@
 .ax-banner-actions .ax-primary {border-color:#6795f4;background:#2e65d6}
 .ax-banner-actions .ax-primary:hover {border-color:#9fbcfd;background:#3c75e6}
 .ax-banner-actions .ax-btn:focus-visible {outline-color:#b2d0ff}
-.ax-banner-credit {
-  position:absolute;
-  right:18px;
-  bottom:12px;
-  width:max-content;
-  max-width:calc(100% - 36px);
-  padding:2px 6px;
-  border-radius:4px;
-  background:#0b1b31b8;
-  color:#d9e7f7;
-  font-size:12px;
-}
-.ax-home-preview .ax-home-banner {min-height:177px}
+.ax-home-preview .ax-home-banner {min-height:155px}
 .ax-home .ax-work {gap:9px;padding:12px}
 .ax-home .ax-work .ax-bank {
   min-height:76px;
@@ -500,9 +474,8 @@
 }
 @container asset-home (max-width:560px) {
   .ax-home-banner {
-    display:block;
-    min-height:0;
-    padding:22px 17px 13px;
+    min-height:181px;
+    padding:22px 17px;
     border-radius:13px;
     background-size:auto,cover;
   }
@@ -511,7 +484,6 @@
   .ax-banner-actions {gap:7px;margin-top:15px}
   .ax-banner-actions .ax-btn {min-height:39px;padding:6px 9px;font-size:14px}
   .ax-banner-actions .ax-ico {min-width:16px;width:16px;height:16px}
-  .ax-banner-credit {position:static;display:block;margin:8px 0 0 auto}
   .ax-kpis {grid-template-columns:repeat(2,minmax(0,1fr))}
   .ax-major {grid-column:1/-1}
   .ax-kpis[data-count="2"] .ax-major {grid-column:auto}
@@ -1984,10 +1956,8 @@ ustb-v2-evaluation{display:block;--ve-ink:var(--v2-ink,#152842);--ve-sub:var(--v
     return '<div class="ax-title"><div><h1>'+label+'</h1><p>'+desc+'</p></div><div class="ax-titletools">'+tools+'</div></div>';
   }
   function homeBanner(cfg,tools){
-    return '<section class="ax-home-banner"><div class="ax-banner-main">'+badge('模拟数据')+'<h1>'+esc(cfg.title)+'</h1>'+
-      '<p>从首期已解析内容出发，按资料类型、材料门类或研究专题查看资产。</p>'+
-      (tools?'<div class="ax-banner-actions">'+tools+'</div>':'')+'</div>'+
-      '<small class="ax-banner-credit">材料组织示意 · AI 生成</small></section>';
+    return '<section class="ax-home-banner"><div class="ax-banner-main"><h1>'+esc(cfg.title)+'</h1>'+
+      (tools?'<div class="ax-banner-actions">'+tools+'</div>':'')+'</div></section>';
   }
   const defaultActions={
     resources:{route:'resources',icon:'upload',desc:'导入文件并登记资料出处',capability:'upload',params:{import:'1'}},
